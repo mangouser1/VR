@@ -76,56 +76,99 @@ button.secondary{background:#1a2636;color:#dce8f8;border:1px solid #30435b}butto
 </main>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
 const layer=document.getElementById('threeLayer');
 const renderer=new THREE.WebGLRenderer({canvas:layer,alpha:true,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
 renderer.setClearColor(0x000000,0);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+
 const scene=new THREE.Scene();
-let W=innerWidth,H=innerHeight;
-const camera=new THREE.OrthographicCamera(0,W,0,H,-500,500);
-camera.position.z=250;
-scene.add(new THREE.HemisphereLight(0xddeeff,0x26303b,2.1));
-const key=new THREE.DirectionalLight(0xffffff,3.2);key.position.set(-80,-120,180);scene.add(key);
-const rim=new THREE.DirectionalLight(0x69bfff,1.8);rim.position.set(120,80,100);scene.add(rim);
+const camera=new THREE.PerspectiveCamera(38,1,.1,2000);
+camera.position.set(0,0,520);
+camera.lookAt(0,0,0);
+scene.add(new THREE.HemisphereLight(0xeaf3ff,0x303743,2.0));
+const key=new THREE.DirectionalLight(0xffffff,3.0);key.position.set(-120,-180,260);scene.add(key);
+const fill=new THREE.DirectionalLight(0x8cbcff,1.5);fill.position.set(160,60,180);scene.add(fill);
+const rim=new THREE.DirectionalLight(0xffd6a0,1.2);rim.position.set(0,150,-100);scene.add(rim);
+
 const gun=new THREE.Group();scene.add(gun);gun.visible=false;
-const mat=(color,metalness=0.55,roughness=0.28)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
-const dark=mat(0x171d25,.72,.27),steel=mat(0x87939d,.82,.2),black=mat(0x080b10,.35,.42),rubber=mat(0x252c33,.1,.75),gold=mat(0xf1b928,.65,.22);
-function addBox(parent,w,h,d,x,y,z,material,bevel=0){
- const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+const bodyMat=new THREE.MeshStandardMaterial({color:0x252b32,metalness:.72,roughness:.3});
+const slideMat=new THREE.MeshStandardMaterial({color:0x414951,metalness:.82,roughness:.24});
+const steelMat=new THREE.MeshStandardMaterial({color:0x9ba6af,metalness:.9,roughness:.2});
+const blackMat=new THREE.MeshStandardMaterial({color:0x10151b,metalness:.3,roughness:.5});
+const gripMat=new THREE.MeshStandardMaterial({color:0x171b20,metalness:.12,roughness:.82});
+const goldMat=new THREE.MeshStandardMaterial({color:0xb58a35,metalness:.8,roughness:.25});
+
+function box(parent,w,h,d,x,y,z,material,bevel=.0){
+ const geo=new THREE.BoxGeometry(w,h,d);
+ const mesh=new THREE.Mesh(geo,material);mesh.position.set(x,y,z);parent.add(mesh);
+ return mesh;
 }
-function addCylinder(parent,r1,r2,len,x,y,z,material,axis='x'){
- const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,len,24),material);
+function cyl(parent,r1,r2,len,x,y,z,material,axis='x'){
+ const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,len,32),material);
  if(axis==='x')mesh.rotation.z=-Math.PI/2;
+ if(axis==='y')mesh.rotation.x=Math.PI/2;
  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
 }
-// Non-functional stylized 3D air-toy / sci-fi blaster body.
-addBox(gun,82,18,18,5,0,0,dark);
-addBox(gun,66,5,20,0,11,0,steel);
-addBox(gun,74,3,19,1,8,0,black);
-addBox(gun,15,22,17,39,-1,0,steel);
-addCylinder(gun,5.2,5.2,19,49,0,0,black);
-addCylinder(gun,3.2,3.2,2,59,0,0,gold);
-addBox(gun,31,8,15,-9,-12,0,rubber);
-addBox(gun,23,35,16,-18,-31,0,dark);
-addBox(gun,18,29,17,-18,-32,9,rubber);
-addBox(gun,15,4,18,-18,-49,0,black);
-addBox(gun,18,4,19,-17,-13,0,steel);
-addBox(gun,7,6,7,18,13,0,steel);
-addBox(gun,7,6,7,-27,13,0,steel);
-// Side plates and subtle gold accent lines.
-addBox(gun,44,2,1,0,-7,9,gold);
-addBox(gun,27,2,1,-18,-40,9,steel);
-addBox(gun,3,10,1,27,-2,10,gold);
-const trigger=new THREE.Mesh(new THREE.TorusGeometry(8,1.5,8,24,Math.PI*1.25),steel);trigger.position.set(-1,-15,10);trigger.rotation.z=-.2;gun.add(trigger);
-const gripRidge=addBox(gun,3,25,1,-27,-31,9,steel);
+// Coordinates: muzzle points along local +X, grip drops toward -Y.
+// Layered geometry gives the slide, frame, barrel, sights and textured grip real depth.
+box(gun,112,20,25,0,8,0,bodyMat);
+box(gun,108,17,27,0,19,0,slideMat);
+box(gun,91,2,1,0,10,13,blackMat);
+box(gun,72,2,1,-4,27,13,steelMat);
+box(gun,14,5,27,49,18,0,blackMat);
+cyl(gun,5.8,5.8,28,67,18,0,blackMat);
+cyl(gun,3.5,3.5,2,82,18,0,steelMat);
+box(gun,12,7,27,-56,18,0,bodyMat);
+box(gun,8,5,17,0,31,0,blackMat);
+box(gun,7,4,12,42,31,0,blackMat);
+box(gun,17,4,23,-44,4,0,slideMat);
+// Ejection port, slide serrations and small controls.
+box(gun,27,5,1,12,21,13,blackMat);
+box(gun,19,2,1,12,23.8,13.6,goldMat);
+for(let i=0;i<5;i++) box(gun,2,9,2,-42+i*5,19,14,blackMat);
+cyl(gun,3,3,5,-43,4,15,steelMat,'z');
+cyl(gun,2.5,2.5,4,-30,-1,15,goldMat,'z');
+// Trigger guard and trigger.
+const guard=new THREE.Mesh(new THREE.TorusGeometry(12,2.1,10,32,Math.PI*1.15),steelMat);
+guard.position.set(-5,-13,10);guard.rotation.z=-.22;gun.add(guard);
+box(gun,4,16,5,-7,-10,5,blackMat).rotation.z=-.18;
+// Angled grip with layered side panels and stippled texture.
+const grip=new THREE.Group();grip.position.set(-35,0,0);grip.rotation.z=-.18;gun.add(grip);
+box(grip,27,64,25,0,-35,0,bodyMat);
+box(grip,24,57,2,0,-36,13,gripMat);
+box(grip,22,57,2,0,-36,-13,gripMat);
+for(let i=0;i<7;i++){
+ const line=box(grip,19,1.5,1,0,-14-i*7,14,slideMat);line.rotation.z=-.18;
+}
+box(grip,29,5,27,0,-68,0,blackMat);
+// Rear hammer and front/rear sights.
+box(gun,11,7,16,-58,31,0,steelMat);
+box(gun,5,5,8,-58,37,0,blackMat);
+box(gun,8,5,12,48,31,0,blackMat);
+box(gun,4,5,8,48,35,0,steelMat);
+// A subtle muzzle rim, not a glowing sci-fi emitter.
+const muzzleRing=new THREE.Mesh(new THREE.TorusGeometry(5.5,1.1,8,24),steelMat);
+muzzleRing.position.set(83,18,0);muzzleRing.rotation.y=Math.PI/2;gun.add(muzzleRing);
+
+let stageW=innerWidth,stageH=innerHeight;
 function resize3D(){
- W=innerWidth;H=innerHeight;renderer.setSize(W,H,false);
- camera.left=0;camera.right=W;camera.top=0;camera.bottom=H;camera.near=-500;camera.far=500;camera.updateProjectionMatrix();
+ const stage=document.querySelector('.stage');
+ stageW=stage.clientWidth;stageH=stage.clientHeight;
+ renderer.setSize(stageW,stageH,false);
+ camera.aspect=stageW/stageH;camera.updateProjectionMatrix();
 }
 resize3D();addEventListener('resize',resize3D);
-window.update3DGun=(x,y,angle,scale)=>{
- gun.visible=true;gun.position.set(x,y,25);gun.rotation.set(0,0,angle);gun.scale.setScalar(scale);
+window.update3DGun=(x,y,angle,scale,depth=0,tilt=0)=>{
+ // x/y are normalized camera-frame coordinates converted to the visible stage.
+ gun.visible=true;
+ const px=x*stageW,py=y*stageH;
+ gun.position.set(px-stageW/2,stageH/2-py,Math.max(-45,Math.min(45,depth)));
+ gun.rotation.set(tilt,0,-angle);
+ gun.scale.setScalar(scale);
 };
 window.hide3DGun=()=>{gun.visible=false};
 function render(){requestAnimationFrame(render);renderer.render(scene,camera)}render();
@@ -168,12 +211,17 @@ function drawResults(results){
     d(pinkyTip,pinkyBase)<d(pt(lm[18]),pinkyBase)*1.4;
   const pistol=extended&&curled;
   const pinch=d(thumb,tip)<Math.max(18,canvas.width*.028);
+  // Aim vector follows the index finger from MCP to fingertip.
   const angle=Math.atan2(tip.y-base.y,tip.x-base.x);
   const handLength=d(wrist,pt(lm[12]));
-  const scale=Math.max(.55,Math.min(1.65,handLength/105));
+  const scale=Math.max(.48,Math.min(1.12,handLength/190));
+  // Palm center anchors the grip; index MCP is kept close to the slide.
+  const palm=pt(lm[9]);
+  const depth=(lm[0].z+lm[5].z+lm[9].z+lm[17].z)/4;
+  const tilt=Math.max(-.38,Math.min(.38,(lm[5].z-lm[17].z)*2.2));
   if(pistol){
    crosshair.style.display='block';
-   if(window.update3DGun)window.update3DGun(base.x,base.y,angle,scale);
+   if(window.update3DGun)window.update3DGun(palm.x/canvas.width,palm.y/canvas.height,angle,scale,depth*95,tilt);
    shotLabel.textContent='AIR PISTOL · READY';shotLabel.style.display='block';
    if(pinch&&!prevPinch&&now-lastShot>350){
     lastShot=now;const dx=Math.cos(angle),dy=Math.sin(angle);
@@ -233,7 +281,7 @@ startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
 menuBtn.addEventListener('click',()=>settingsBackdrop.classList.add('open'));
 document.getElementById('closeSettings').addEventListener('click',()=>settingsBackdrop.classList.remove('open'));
 settingsBackdrop.addEventListener('click',e=>{if(e.target===settingsBackdrop)settingsBackdrop.classList.remove('open')});
-mirrorToggle.addEventListener('change',()=>{flipped=mirrorToggle.checked;video.style.transform=flipped?'scaleX(-1)':'none';canvas.style.transform=flipped?'scaleX(-1)':'none'});
+mirrorToggle.addEventListener('change',()=>{flipped=mirrorToggle.checked;video.style.transform=flipped?'scaleX(-1)':'none';canvas.style.transform=flipped?'scaleX(-1)':'none';document.getElementById('threeLayer').style.transform=flipped?'scaleX(-1)':'none'});
 facingSelect.addEventListener('change',async()=>{if(running){stop();await start()}});
 window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
 </script>
