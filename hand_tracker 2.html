@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HAND TRACKER - 手の関節トラッカー</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090d14;color:#eaf2ff;font-family:system-ui,-apple-system,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:20px}
+.app{width:min(100%,900px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+h1{font-size:clamp(20px,4vw,30px);margin:0;letter-spacing:.04em}.sub{color:#8da2bd;font-size:13px;margin-top:5px}
+.status{font-size:12px;color:#9eb3ce;background:#151f2e;border:1px solid #26364b;border-radius:999px;padding:7px 11px;white-space:nowrap}
+.stage{position:relative;width:100%;aspect-ratio:4/3;background:#05080d;border:1px solid #26364b;border-radius:18px;overflow:hidden;box-shadow:0 18px 60px #0008}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}
+canvas{pointer-events:none}
+.placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#91a4bd;padding:20px;pointer-events:none}
+.placeholder strong{display:block;color:#eaf2ff;font-size:18px;margin-bottom:8px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+button{border:0;border-radius:12px;padding:12px 18px;font-weight:700;font-size:14px;cursor:pointer;background:#2d7cff;color:white}
+button.secondary{background:#1a2636;color:#dce8f8;border:1px solid #30435b}button:disabled{opacity:.45;cursor:not-allowed}
+.info{margin-top:14px;background:#111a27;border:1px solid #24354a;border-radius:14px;padding:14px;color:#aebfd4;font-size:13px;line-height:1.65}
+.info b{color:#eaf2ff}.metrics{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.metric{background:#111a27;border:1px solid #24354a;border-radius:12px;padding:10px 13px;min-width:125px}.metric small{display:block;color:#8297b1}.metric strong{font-size:18px}
+@media(max-width:520px){body{padding:12px}.stage{aspect-ratio:3/4}header{align-items:flex-start}.status{font-size:10px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><div><h1>HAND TRACKER</h1><div class="sub">カメラ映像から手の21個のランドマークを検出</div></div><div class="status" id="status">● 停止中</div></header>
+<div class="stage">
+  <video id="video" playsinline muted></video>
+  <canvas id="overlay"></canvas>
+  <div class="placeholder" id="placeholder"><div><strong>手の関節をリアルタイム表示</strong>「カメラを起動」を押して手をカメラに向けてください。</div></div>
+</div>
+<div class="controls">
+  <button id="start">カメラを起動</button>
+  <button class="secondary" id="stop" disabled>停止</button>
+  <button class="secondary" id="flip">カメラ表示を反転：ON</button>
+</div>
+<div class="metrics">
+  <div class="metric"><small>検出状態</small><strong id="detected">未検出</strong></div>
+  <div class="metric"><small>検出した手</small><strong id="hands">0</strong></div>
+  <div class="metric"><small>関節ポイント</small><strong id="points">0 / 21</strong></div>
+</div>
+<div class="info"><b>表示される関節：</b>手首、親指・人差し指・中指・薬指・小指の各関節と指先（合計21点）。<br>
+<b>使い方：</b>手全体を画面に入れ、背景と手の境目が分かりやすい場所で使うと検出しやすくなります。カメラ映像の処理はブラウザ内で行われます。</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script>
+const video=document.getElementById('video'),canvas=document.getElementById('overlay'),ctx=canvas.getContext('2d');
+const statusEl=document.getElementById('status'),placeholder=document.getElementById('placeholder');
+const startBtn=document.getElementById('start'),stopBtn=document.getElementById('stop'),flipBtn=document.getElementById('flip');
+let stream=null,handsModel=null,running=false,raf=0,flipped=true,lastVideoTime=-1;
+const connections=[
+[0,1],[1,2],[2,3],[3,4],
+[0,5],[5,6],[6,7],[7,8],
+[5,9],[9,10],[10,11],[11,12],
+[9,13],[13,14],[14,15],[15,16],
+[13,17],[17,18],[18,19],[19,20],[0,17]
+];
+function resize(){const w=video.videoWidth||640,h=video.videoHeight||480;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}}
+function drawResults(results){
+ resize();ctx.clearRect(0,0,canvas.width,canvas.height);
+ const list=results.multiHandLandmarks||[];
+ document.getElementById('hands').textContent=list.length;
+ document.getElementById('points').textContent=list.length?`${list.length*21} / ${list.length*21}`:'0 / 21';
+ document.getElementById('detected').textContent=list.length?'検出中':'未検出';
+ statusEl.textContent=list.length?'● 手を検出中':'● カメラ動作中';
+ for(const lm of list){
+   ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#39e6b2';ctx.lineWidth=Math.max(3,canvas.width/220);
+   for(const [a,b] of connections){ctx.beginPath();ctx.moveTo(lm[a].x*canvas.width,lm[a].y*canvas.height);ctx.lineTo(lm[b].x*canvas.width,lm[b].y*canvas.height);ctx.stroke()}
+   lm.forEach((p,i)=>{const x=p.x*canvas.width,y=p.y*canvas.height;ctx.beginPath();ctx.arc(x,y,i===0?7:5,0,Math.PI*2);ctx.fillStyle=i===0?'#ffcc4d':(i===4||i===8||i===12||i===16||i===20?'#ff5c83':'#f4fbff');ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#10202b';ctx.stroke()});
+ }
+}
+async function start(){
+ if(running)return;
+ startBtn.disabled=true;statusEl.textContent='● 準備中';
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('この環境ではカメラを利用できません。HTTPSまたはlocalhostで開いてください。');
+  if(typeof Hands==='undefined')throw new Error('手の検出ライブラリを読み込めません。インターネット接続を確認してください。');
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+  video.srcObject=stream;await video.play();
+  handsModel=new Hands({locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+  handsModel.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.65,minTrackingConfidence:.6});
+  handsModel.onResults(drawResults);
+  running=true;placeholder.style.display='none';stopBtn.disabled=false;statusEl.textContent='● カメラ動作中';
+  async function loop(){if(!running)return;if(video.readyState>=2&&video.currentTime!==lastVideoTime){lastVideoTime=video.currentTime;try{await handsModel.send({image:video})}catch(e){console.error(e)}}raf=requestAnimationFrame(loop)}
+  loop();
+ }catch(e){console.error(e);statusEl.textContent='● 起動できません';alert(e.message||'カメラを起動できませんでした。ブラウザのカメラ権限を確認してください。');startBtn.disabled=false;stopBtn.disabled=true}
+}
+function stop(){
+ running=false;cancelAnimationFrame(raf);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);if(handsModel){handsModel.close();handsModel=null}
+ placeholder.style.display='grid';startBtn.disabled=false;stopBtn.disabled=true;statusEl.textContent='● 停止中';
+ document.getElementById('detected').textContent='未検出';document.getElementById('hands').textContent='0';document.getElementById('points').textContent='0 / 21';
+}
+startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
+flipBtn.addEventListener('click',()=>{flipped=!flipped;video.style.transform=flipped?'scaleX(-1)':'none';canvas.style.transform=flipped?'scaleX(-1)':'none';flipBtn.textContent=`カメラ表示を反転：${flipped?'ON':'OFF'}`});
+window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
+</script>
+</body>
+</html>
