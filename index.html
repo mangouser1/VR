@@ -84,6 +84,7 @@ const facingSelect=document.getElementById('cameraFacing'),mirrorToggle=document
 const landmarkToggle=document.getElementById('landmarkToggle'),crosshair=document.getElementById('crosshair');
 const shotFlash=document.getElementById('shotFlash'),shotLabel=document.getElementById('shotLabel');
 let stream=null,handsModel=null,running=false,raf=0,flipped=false,lastVideoTime=-1,lastShot=0,prevPinch=false;
+const bullets=[]; let lastFrameStamp=0;
 const connections=[
 [0,1],[1,2],[2,3],[3,4],
 [0,5],[5,6],[6,7],[7,8],
@@ -99,27 +100,66 @@ function drawResults(results){
  document.getElementById('points').textContent=list.length?`${list.length*21} / ${list.length*21}`:'0 / 21';
  document.getElementById('detected').textContent=list.length?'検出中':'未検出';
  statusEl.textContent=list.length?'● 手を検出中':'● カメラ動作中';
+ const now=performance.now(),dt=Math.min(.05,(now-(lastFrameStamp||now))/1000);lastFrameStamp=now;
  for(const lm of list){
-   // 人差し指を伸ばして狙い、親指と人差し指の先を合わせて発射
-   const thumb=lm[4],index=lm[8],wrist=lm[0];
-   const pinch=Math.hypot(thumb.x-index.x,thumb.y-index.y)<0.055;
-   const now=performance.now();
-   if(pinch&&!prevPinch&&now-lastShot>280){lastShot=now;shoot()}
-   prevPinch=pinch;
-   if(landmarkToggle.checked){
-    ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#39e6b2';ctx.lineWidth=Math.max(3,canvas.width/220);
-    for(const [a,b] of connections){ctx.beginPath();ctx.moveTo(lm[a].x*canvas.width,lm[a].y*canvas.height);ctx.lineTo(lm[b].x*canvas.width,lm[b].y*canvas.height);ctx.stroke()}
-    lm.forEach((p,i)=>{const x=p.x*canvas.width,y=p.y*canvas.height;ctx.beginPath();ctx.arc(x,y,i===0?7:5,0,Math.PI*2);ctx.fillStyle=i===0?'#ffcc4d':(i===4||i===8||i===12||i===16||i===20?'#ff5c83':'#f4fbff');ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#10202b';ctx.stroke()});
-   }
+  const pt=p=>({x:p.x*canvas.width,y:p.y*canvas.height});
+  const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const wrist=pt(lm[0]),base=pt(lm[5]),tip=pt(lm[8]),thumb=pt(lm[4]);
+  const middleBase=pt(lm[9]),middleTip=pt(lm[12]),ringBase=pt(lm[13]),ringTip=pt(lm[16]),pinkyBase=pt(lm[17]),pinkyTip=pt(lm[20]);
+  const extended=d(tip,base)>d(pt(lm[6]),base)*1.55;
+  const curled=d(middleTip,middleBase)<d(pt(lm[10]),middleBase)*1.25 &&
+    d(ringTip,ringBase)<d(pt(lm[14]),ringBase)*1.3 &&
+    d(pinkyTip,pinkyBase)<d(pt(lm[18]),pinkyBase)*1.4;
+  const pistol=extended&&curled;
+  const pinch=d(thumb,tip)<Math.max(18,canvas.width*.028);
+  const angle=Math.atan2(tip.y-base.y,tip.x-base.x);
+  const scale=Math.max(.65,Math.min(1.5,canvas.width/850));
+  if(pistol){
    crosshair.style.display='block';
+   drawAirPistol(base.x,base.y,angle,scale);
+   shotLabel.textContent='AIR PISTOL · READY';shotLabel.style.display='block';
+   if(pinch&&!prevPinch&&now-lastShot>350){
+    lastShot=now;const dx=Math.cos(angle),dy=Math.sin(angle);
+    bullets.push({x:tip.x+dx*12*scale,y:tip.y+dy*12*scale,vx:dx*canvas.width*1.35,vy:dy*canvas.width*1.35,life:1.15,r:Math.max(3,canvas.width*.004)});
+    shoot();
+   }
+  }else shotLabel.style.display='none';
+  prevPinch=pinch;
+  if(landmarkToggle.checked){
+   ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#39e6b2';ctx.lineWidth=Math.max(3,canvas.width/220);
+   for(const [a,b] of connections){const A=pt(lm[a]),B=pt(lm[b]);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke()}
+   lm.forEach((p,i)=>{const q=pt(p);ctx.beginPath();ctx.arc(q.x,q.y,i===0?7:5,0,Math.PI*2);ctx.fillStyle=i===0?'#ffcc4d':([4,8,12,16,20].includes(i)?'#ff5c83':'#f4fbff');ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#10202b';ctx.stroke()});
+  }
  }
- if(!list.length){crosshair.style.display='none';prevPinch=false}
+ if(!list.length){crosshair.style.display='none';shotLabel.style.display='none';prevPinch=false}
+ for(let i=bullets.length-1;i>=0;i--){
+  const b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+  const speed=Math.hypot(b.vx,b.vy)||1,tx=b.x-b.vx/speed*20,ty=b.y-b.vy/speed*20;
+  const trail=ctx.createLinearGradient(tx,ty,b.x,b.y);trail.addColorStop(0,'rgba(255,170,0,0)');trail.addColorStop(.7,'rgba(255,194,35,.65)');trail.addColorStop(1,'#fff7b0');
+  ctx.strokeStyle=trail;ctx.lineWidth=b.r*2.2;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(b.x,b.y);ctx.stroke();
+  ctx.save();ctx.shadowColor='#ffc52e';ctx.shadowBlur=14;
+  const g=ctx.createRadialGradient(b.x-b.r*.3,b.y-b.r*.35,1,b.x,b.y,b.r*2.2);
+  g.addColorStop(0,'#fffbd0');g.addColorStop(.35,'#ffe45b');g.addColorStop(.75,'#eaa500');g.addColorStop(1,'#7a4300');
+  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(b.x,b.y,b.r*2.1,b.r,Math.atan2(b.vy,b.vx),0,Math.PI*2);ctx.fill();ctx.restore();
+  if(b.life<=0||b.x< -40||b.x>canvas.width+40||b.y< -40||b.y>canvas.height+40)bullets.splice(i,1);
+ }
+}
+function drawAirPistol(x,y,angle,scale){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
+ ctx.shadowColor='#000';ctx.shadowBlur=9;ctx.shadowOffsetY=4;
+ ctx.fillStyle='#151a20';ctx.strokeStyle='#65717c';ctx.lineWidth=1.6;
+ ctx.beginPath();ctx.moveTo(-15,-13);ctx.lineTo(48,-13);ctx.quadraticCurveTo(53,-13,53,-8);ctx.lineTo(53,5);ctx.lineTo(14,7);ctx.lineTo(9,17);ctx.lineTo(5,43);ctx.quadraticCurveTo(4,48,-2,46);ctx.lineTo(-15,42);ctx.lineTo(-12,13);ctx.lineTo(-19,5);ctx.lineTo(-19,-8);ctx.quadraticCurveTo(-19,-13,-15,-13);ctx.closePath();ctx.fill();ctx.stroke();
+ ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+ const metal=ctx.createLinearGradient(0,-14,0,8);metal.addColorStop(0,'#aeb7bd');metal.addColorStop(.35,'#4a535b');metal.addColorStop(1,'#171c22');
+ ctx.fillStyle=metal;ctx.strokeStyle='#aab2b8';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(-17,-15,70,19,3);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#070a0d';ctx.fillRect(45,-10,9,8);ctx.fillStyle='#c4ccd2';ctx.fillRect(5,-18,5,4);ctx.fillRect(39,-18,5,4);
+ ctx.strokeStyle='#59616a';ctx.lineWidth=1;for(let yy=19;yy<40;yy+=5){ctx.beginPath();ctx.moveTo(-10,yy);ctx.lineTo(3,yy+2);ctx.stroke()}
+ ctx.strokeStyle='#a5adb4';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(13,8);ctx.quadraticCurveTo(22,15,14,23);ctx.lineTo(5,22);ctx.stroke();
+ ctx.restore();
 }
 function shoot(){
- const now=performance.now();
  shotFlash.classList.remove('active');void shotFlash.offsetWidth;shotFlash.classList.add('active');
- shotLabel.textContent='PFFT!  VIRTUAL SHOT';shotLabel.style.display='block';
- if(navigator.vibrate)navigator.vibrate(35);
+ shotLabel.textContent='PFFT!  BB FIRED';if(navigator.vibrate)navigator.vibrate(35);
 }
 async function start(){
  if(running)return;
